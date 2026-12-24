@@ -30,10 +30,12 @@ interface StatsAndSettingsViewProps {
   categories: CategoryConfig[];
   quickPresets: QuickPreset[];
   onEditSheet: () => void;
+  onAddCategory: (payload: { name: string; emoji: string; color: string }) => void;
   onUpdateCategory: (
     id: ExpenseCategoryId,
-    patch: Partial<Pick<CategoryConfig, 'color' | 'emoji'>>
+    patch: Partial<Pick<CategoryConfig, 'name' | 'color' | 'emoji'>>
   ) => void;
+  onDeleteCategory: (id: ExpenseCategoryId) => void;
   onAddCategoryBudget: (item: Omit<CategoryBudgetItem, 'id'>) => void;
   onUpdateCategoryBudget: (
     id: string,
@@ -62,7 +64,9 @@ export function StatsAndSettingsView({
   categories,
   quickPresets,
   onEditSheet,
+  onAddCategory,
   onUpdateCategory,
+  onDeleteCategory,
   onAddCategoryBudget,
   onUpdateCategoryBudget,
   onDeleteCategoryBudget,
@@ -74,24 +78,32 @@ export function StatsAndSettingsView({
   onImportJsonFile,
   onExportStandaloneHtml,
 }: StatsAndSettingsViewProps) {
+  const defaultCatId = categories[0]?.id || 'other';
   const [selectedCatId, setSelectedCatId] = useState<ExpenseCategoryId | null>(null);
   const [editingStyleCatId, setEditingStyleCatId] = useState<ExpenseCategoryId | null>(null);
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<ExpenseCategoryId | null>(null);
+
+  // Add new expense category form state
+  const [showAddCatForm, setShowAddCatForm] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatEmoji, setNewCatEmoji] = useState('✨');
+  const [newCatColor, setNewCatColor] = useState(CATEGORY_COLOR_PALETTE[0]);
 
   // Category budget allocation states
   const [showAddBudgetForm, setShowAddBudgetForm] = useState(false);
-  const [newBudgetCatId, setNewBudgetCatId] = useState<ExpenseCategoryId>('food');
-  const [newBudgetName, setNewBudgetName] = useState('餐飲');
+  const [newBudgetCatId, setNewBudgetCatId] = useState<ExpenseCategoryId>(defaultCatId);
+  const [newBudgetName, setNewBudgetName] = useState(categories[0]?.name || '餐飲');
   const [newBudgetAmount, setNewBudgetAmount] = useState('');
 
   const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
   const [editBudgetName, setEditBudgetName] = useState('');
-  const [editBudgetCatId, setEditBudgetCatId] = useState<ExpenseCategoryId>('food');
+  const [editBudgetCatId, setEditBudgetCatId] = useState<ExpenseCategoryId>(defaultCatId);
   const [editBudgetAmount, setEditBudgetAmount] = useState('');
 
   // Quick preset creator state
   const [presetEmoji, setPresetEmoji] = useState('☕');
   const [presetLabel, setPresetLabel] = useState('');
-  const [presetCatId, setPresetCatId] = useState<ExpenseCategoryId>('food');
+  const [presetCatId, setPresetCatId] = useState<ExpenseCategoryId>(defaultCatId);
   const [showPresetForm, setShowPresetForm] = useState(false);
 
   const csvInputRef = useRef<HTMLInputElement | null>(null);
@@ -102,37 +114,60 @@ export function StatsAndSettingsView({
     [categories]
   );
 
-  // Expense-only category breakdown (income strictly isolated)
+  // Expense-only category breakdown (income strictly isolated; removed categories preserved as fallback bucket)
   const { categoryStats, spentByCategory, expenseCount } = useMemo(() => {
     const totals = new Map<ExpenseCategoryId, { amount: number; count: number }>();
+    const activeIds = new Set(categories.map((c) => c.id));
     for (const c of categories) {
       totals.set(c.id, { amount: 0, count: 0 });
     }
+    const removedBucket = { amount: 0, count: 0 };
     let expCount = 0;
+
     for (const exp of sheet.expenses) {
       if (exp.type === 'income') continue;
       expCount += 1;
-      const key = totals.has(exp.categoryId as ExpenseCategoryId)
-        ? (exp.categoryId as ExpenseCategoryId)
-        : 'other';
-      const entry = totals.get(key)!;
-      entry.amount += exp.amount;
-      entry.count += 1;
+      const rawId = exp.categoryId as ExpenseCategoryId;
+      const existing = totals.get(rawId);
+      if (existing) {
+        existing.amount += exp.amount;
+        existing.count += 1;
+      } else {
+        totals.set(rawId, { amount: exp.amount, count: 1 });
+      }
+      if (!activeIds.has(rawId)) {
+        removedBucket.amount += exp.amount;
+        removedBucket.count += 1;
+      }
     }
 
     const totalSpent = metrics.totalSpent;
-    const stats: CategoryStatRow[] = categories
-      .map((cat) => {
-        const entry = totals.get(cat.id) || { amount: 0, count: 0 };
-        const percentage = totalSpent > 0 ? (entry.amount / totalSpent) * 100 : 0;
-        return {
-          category: cat,
-          amount: Math.round(entry.amount * 100) / 100,
-          count: entry.count,
-          percentage,
-        };
-      })
-      .sort((a, b) => b.amount - a.amount);
+    const stats: CategoryStatRow[] = categories.map((cat) => {
+      const entry = totals.get(cat.id) || { amount: 0, count: 0 };
+      const percentage = totalSpent > 0 ? (entry.amount / totalSpent) * 100 : 0;
+      return {
+        category: cat,
+        amount: Math.round(entry.amount * 100) / 100,
+        count: entry.count,
+        percentage,
+      };
+    });
+
+    if (removedBucket.amount > 0) {
+      stats.push({
+        category: {
+          id: '__removed__',
+          name: '已移除類別',
+          emoji: '📦',
+          color: '#64748B',
+        },
+        amount: Math.round(removedBucket.amount * 100) / 100,
+        count: removedBucket.count,
+        percentage: totalSpent > 0 ? (removedBucket.amount / totalSpent) * 100 : 0,
+      });
+    }
+
+    stats.sort((a, b) => b.amount - a.amount);
 
     return { categoryStats: stats, spentByCategory: totals, expenseCount: expCount };
   }, [categories, sheet.expenses, metrics.totalSpent]);
@@ -540,7 +575,12 @@ export function StatsAndSettingsView({
           ) : (
             <div className="space-y-4">
               {sheet.categoryBudgets.map((item) => {
-                const cat = categoryMap.get(item.categoryId) || categories[categories.length - 1];
+                const cat = categoryMap.get(item.categoryId) || {
+                  id: item.categoryId,
+                  name: '已移除類別',
+                  emoji: '📦',
+                  color: '#94A3B8',
+                };
                 const spent = Math.round((spentByCategory.get(item.categoryId)?.amount || 0) * 100) / 100;
                 const isOver = spent > item.amount;
                 const pct = item.amount > 0 ? Math.min(100, Math.round((spent / item.amount) * 100)) : 0;
@@ -775,42 +815,170 @@ export function StatsAndSettingsView({
 
       {/* Right Column: Category Style & Backup Tools */}
       <div className="lg:col-span-5 space-y-5">
-        {/* Category Color & Emoji Customization */}
+        {/* Category Color, Emoji, Add & Delete Customization */}
         <section className="rounded-3xl bg-[#15161A] border border-white/[0.07] p-5 sm:p-6">
-          <div className="flex items-center gap-2 mb-1">
-            <Palette className="w-4 h-4 text-[#9CA3AF]" />
-            <h3 className="text-[15px] font-bold text-[#F5F6F8]">
-              支出類別顏色與圖示
-            </h3>
+          <div className="flex items-start justify-between gap-2 mb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-[#9CA3AF]" />
+                <h3 className="text-[15px] font-bold text-[#F5F6F8]">
+                  支出類別顏色與圖示
+                </h3>
+              </div>
+              <p className="text-[12px] text-[#8E929B] mt-1">
+                可自由新增、調整或刪除類別，既有記帳紀錄皆會完整保留
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddCatForm((v) => !v);
+                setNewCatName('');
+                setNewCatEmoji('✨');
+                setNewCatColor(
+                  CATEGORY_COLOR_PALETTE[categories.length % CATEGORY_COLOR_PALETTE.length]
+                );
+              }}
+              className="min-h-[40px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-[13px] font-medium text-[#F5F6F8] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>新增類別</span>
+            </button>
           </div>
-          <p className="text-[12px] text-[#8E929B] mb-4">
-            點擊任一類別即可自訂專屬顏色與 Emoji 圖示
-          </p>
+
+          {showAddCatForm && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = newCatName.trim();
+                if (!trimmed) return;
+                onAddCategory({
+                  name: trimmed,
+                  emoji: newCatEmoji.trim() || '✨',
+                  color: newCatColor,
+                });
+                setNewCatName('');
+                setShowAddCatForm(false);
+              }}
+              className="mb-4 p-3.5 rounded-2xl bg-[#1B1D23] border border-white/[0.08] space-y-3"
+            >
+              <div className="grid grid-cols-12 gap-2">
+                <input
+                  type="text"
+                  value={newCatEmoji}
+                  onChange={(e) => setNewCatEmoji(e.target.value)}
+                  maxLength={4}
+                  aria-label="新類別 Emoji"
+                  className="col-span-3 min-h-[42px] text-center text-[18px] rounded-xl bg-[#131418] border border-white/[0.08] text-[#F5F6F8] outline-none"
+                />
+                <input
+                  type="text"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  placeholder="輸入類別名稱（例如：醫療、寵物）"
+                  aria-label="新類別名稱"
+                  className="col-span-9 min-h-[42px] px-3 rounded-xl bg-[#131418] border border-white/[0.08] text-[14px] text-[#F5F6F8] placeholder:text-[#6B7280] outline-none focus:border-white/25"
+                />
+              </div>
+
+              <div>
+                <div className="text-[11px] text-[#8E929B] mb-2">選擇顏色</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {CATEGORY_COLOR_PALETTE.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setNewCatColor(hex)}
+                      aria-label={`選擇顏色 ${hex}`}
+                      className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
+                        newCatColor.toLowerCase() === hex.toLowerCase()
+                          ? 'ring-2 ring-white ring-offset-2 ring-offset-[#1B1D23] scale-110'
+                          : 'hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                  <label
+                    title="自訂色碼"
+                    className="w-6 h-6 rounded-full border border-dashed border-white/30 flex items-center justify-center text-[11px] text-[#9CA3AF] cursor-pointer overflow-hidden relative"
+                  >
+                    <span>+</span>
+                    <input
+                      type="color"
+                      value={newCatColor}
+                      onChange={(e) => setNewCatColor(e.target.value)}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] text-[#8E929B] mb-1.5">快速挑選 Emoji</div>
+                <div className="grid grid-cols-8 gap-1.5">
+                  {CATEGORY_EMOJI_OPTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => setNewCatEmoji(emoji)}
+                      className={`h-8 rounded-lg text-[16px] flex items-center justify-center transition-colors cursor-pointer ${
+                        newCatEmoji === emoji
+                          ? 'bg-white/[0.16] ring-1 ring-white/40'
+                          : 'bg-[#131418] hover:bg-white/[0.09]'
+                      }`}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAddCatForm(false)}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.06] text-[13px] text-[#D1D5DB] cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] px-4 rounded-xl bg-[#F5F6F8] text-[#0B0C0E] text-[13px] font-bold cursor-pointer"
+                >
+                  新增類別
+                </button>
+              </div>
+            </form>
+          )}
 
           <div className="divide-y divide-white/[0.06]">
             {categories.map((cat) => {
               const expanded = editingStyleCatId === cat.id;
+              const isConfirmingDelete = confirmDeleteCatId === cat.id;
+              const canDeleteCat = categories.length > 1;
               return (
                 <div key={cat.id} className="py-2.5 first:pt-0 last:pb-0">
                   <button
                     type="button"
-                    onClick={() =>
-                      setEditingStyleCatId((prev) => (prev === cat.id ? null : cat.id))
-                    }
+                    onClick={() => {
+                      setConfirmDeleteCatId(null);
+                      setEditingStyleCatId((prev) => (prev === cat.id ? null : cat.id));
+                    }}
                     className="w-full min-h-[46px] flex items-center justify-between gap-3 text-left cursor-pointer"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-[18px]"
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-[18px] shrink-0"
                         style={{ backgroundColor: `${cat.color}24` }}
                       >
                         {cat.emoji}
                       </span>
-                      <span className="text-[14px] font-semibold text-[#F5F6F8]">
+                      <span className="text-[14px] font-semibold text-[#F5F6F8] truncate">
                         {cat.name}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 shrink-0">
                       <span
                         className="w-5 h-5 rounded-full border border-white/20"
                         style={{ backgroundColor: cat.color }}
@@ -824,6 +992,33 @@ export function StatsAndSettingsView({
 
                   {expanded && (
                     <div className="mt-3 pb-2 space-y-3">
+                      <div className="grid grid-cols-12 gap-2">
+                        <input
+                          type="text"
+                          value={cat.emoji}
+                          maxLength={4}
+                          onChange={(e) =>
+                            onUpdateCategory(cat.id, { emoji: e.target.value })
+                          }
+                          aria-label={`${cat.name} Emoji`}
+                          className="col-span-3 min-h-[40px] text-center text-[17px] rounded-xl bg-[#1C1E24] border border-white/[0.08] text-[#F5F6F8] outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={cat.name}
+                          onChange={(e) =>
+                            onUpdateCategory(cat.id, { name: e.target.value })
+                          }
+                          onBlur={(e) => {
+                            if (!e.target.value.trim()) {
+                              onUpdateCategory(cat.id, { name: '未命名類別' });
+                            }
+                          }}
+                          aria-label="類別名稱"
+                          className="col-span-9 min-h-[40px] px-3 rounded-xl bg-[#1C1E24] border border-white/[0.08] text-[14px] text-[#F5F6F8] outline-none focus:border-white/25"
+                        />
+                      </div>
+
                       <div>
                         <div className="text-[11px] text-[#8E929B] mb-2">選擇顏色</div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -876,6 +1071,39 @@ export function StatsAndSettingsView({
                             </button>
                           ))}
                         </div>
+                      </div>
+
+                      {/* Delete Category Action */}
+                      <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#8E929B]">
+                          {canDeleteCat
+                            ? '刪除後既有紀錄不會遺失'
+                            : '至少需保留一個支出類別'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={!canDeleteCat}
+                          onClick={() => {
+                            if (!canDeleteCat) return;
+                            if (!isConfirmingDelete) {
+                              setConfirmDeleteCatId(cat.id);
+                            } else {
+                              onDeleteCategory(cat.id);
+                              setConfirmDeleteCatId(null);
+                              setEditingStyleCatId(null);
+                            }
+                          }}
+                          className={`min-h-[38px] px-3 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 border whitespace-nowrap transition-colors ${
+                            !canDeleteCat
+                              ? 'bg-white/[0.04] text-[#6B7280] border-white/[0.06] cursor-not-allowed'
+                              : isConfirmingDelete
+                                ? 'bg-[#FF6B6B] text-[#0B0C0E] border-transparent cursor-pointer'
+                                : 'bg-[#FF6B6B]/12 text-[#FF6B6B] border-[#FF6B6B]/25 hover:bg-[#FF6B6B]/20 cursor-pointer'
+                          }`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isConfirmingDelete ? '確認刪除' : '刪除此類別'}</span>
+                        </button>
                       </div>
                     </div>
                   )}
