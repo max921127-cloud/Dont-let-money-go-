@@ -1,10 +1,4 @@
-export type ExpenseCategoryId =
-  | 'food'
-  | 'transport'
-  | 'entertainment'
-  | 'daily'
-  | 'shopping'
-  | 'other';
+export type ExpenseCategoryId = string;
 
 export type IncomeCategoryId = 'salary' | 'bonus' | 'other_income';
 
