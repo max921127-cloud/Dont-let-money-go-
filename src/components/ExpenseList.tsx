@@ -81,7 +81,7 @@ export function ExpenseList({
               const isIncome = item.type === 'income';
               const fallbackCat = isIncome
                 ? INCOME_CATEGORIES[INCOME_CATEGORIES.length - 1]
-                : categories[categories.length - 1];
+                : { name: '已移除類別', emoji: '📦', color: '#94A3B8' };
               const cat = categoryMap.get(item.categoryId) || fallbackCat;
               const hasNote = item.note.trim().length > 0;
               const title = hasNote ? item.note : cat.name;
