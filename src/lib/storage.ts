@@ -189,14 +189,16 @@ export function normalizeSheet(raw: LegacySheetShape): MonthlySheet {
     ? raw.expenses
         .filter((e) => e && Number(e.amount) > 0)
         .map((e) => {
-          const isIncome = e.type === 'income' || INCOME_CATEGORY_IDS.includes(e.categoryId as IncomeCategoryId);
+          const isIncome =
+            e.type === 'income' ||
+            INCOME_CATEGORY_IDS.includes(e.categoryId as IncomeCategoryId);
           const type = isIncome ? 'income' : 'expense';
           const categoryId = isIncome
             ? INCOME_CATEGORY_IDS.includes(e.categoryId as IncomeCategoryId)
               ? (e.categoryId as IncomeCategoryId)
               : 'other_income'
-            : EXPENSE_CATEGORY_IDS.includes(e.categoryId as ExpenseCategoryId)
-              ? (e.categoryId as ExpenseCategoryId)
+            : typeof e.categoryId === 'string' && e.categoryId.trim()
+              ? e.categoryId.trim()
               : 'other';
 
           return {
@@ -220,7 +222,10 @@ export function normalizeSheet(raw: LegacySheetShape): MonthlySheet {
         .map((cb) => ({
           id: typeof cb.id === 'string' && cb.id ? cb.id : createId('cb'),
           name: cb.name.trim() || '未命名分類',
-          categoryId: EXPENSE_CATEGORY_IDS.includes(cb.categoryId) ? cb.categoryId : 'other',
+          categoryId:
+            typeof cb.categoryId === 'string' && cb.categoryId.trim()
+              ? cb.categoryId.trim()
+              : 'other',
           amount: Math.round(Number(cb.amount)),
         }))
     : [];
@@ -234,6 +239,32 @@ export function normalizeSheet(raw: LegacySheetShape): MonthlySheet {
     categoryBudgets,
     createdAt: Number(raw.createdAt) || Date.now(),
   };
+}
+
+export function sanitizeCategories(rawCategories: unknown): CategoryConfig[] {
+  if (!Array.isArray(rawCategories) || rawCategories.length === 0) {
+    return DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  const seen = new Set<string>();
+  const sanitized: CategoryConfig[] = [];
+
+  for (const item of rawCategories) {
+    if (!item || typeof item !== 'object') continue;
+    const c = item as Partial<CategoryConfig>;
+    const id = typeof c.id === 'string' && c.id.trim() ? c.id.trim() : '';
+    const name = typeof c.name === 'string' && c.name.trim() ? c.name.trim() : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    sanitized.push({
+      id,
+      name,
+      emoji: typeof c.emoji === 'string' && c.emoji.trim() ? c.emoji.trim() : '📦',
+      color: typeof c.color === 'string' && c.color.trim() ? c.color.trim() : '#94A3B8',
+    });
+  }
+
+  return sanitized.length > 0 ? sanitized : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
 }
 
 export function loadAppData(): AppData {
@@ -252,18 +283,7 @@ export function loadAppData(): AppData {
     }
 
     const sheets = parsed.sheets.map((s) => normalizeSheet(s as LegacySheetShape));
-
-    const categories = DEFAULT_CATEGORIES.map((def) => {
-      const saved = parsed.categories?.find((c) => c.id === def.id);
-      return saved
-        ? {
-            id: def.id,
-            name: saved.name || def.name,
-            emoji: saved.emoji || def.emoji,
-            color: saved.color || def.color,
-          }
-        : { ...def };
-    });
+    const categories = sanitizeCategories(parsed.categories);
 
     const quickPresets =
       Array.isArray(parsed.quickPresets) && parsed.quickPresets.length > 0
