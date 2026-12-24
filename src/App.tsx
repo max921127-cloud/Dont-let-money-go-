@@ -295,15 +295,54 @@ export default function App() {
     showToast('已刪除分類預算');
   };
 
-  // Category style & quick presets
+  // Category CRUD & style customization (preserves all existing records)
+  const handleAddCategory = (payload: {
+    name: string;
+    emoji: string;
+    color: string;
+  }) => {
+    const trimmed = payload.name.trim();
+    if (!trimmed) return;
+    setData((prev) => ({
+      ...prev,
+      categories: [
+        ...prev.categories,
+        {
+          id: createId('cat'),
+          name: trimmed,
+          emoji: payload.emoji.trim() || '✨',
+          color: payload.color || '#94A3B8',
+        },
+      ],
+    }));
+    showToast(`已新增支出類別「${trimmed}」`);
+  };
+
   const handleUpdateCategory = (
     id: ExpenseCategoryId,
-    patch: Partial<Pick<CategoryConfig, 'color' | 'emoji'>>
+    patch: Partial<Pick<CategoryConfig, 'name' | 'color' | 'emoji'>>
   ) => {
     setData((prev) => ({
       ...prev,
       categories: prev.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     }));
+  };
+
+  const handleDeleteCategory = (id: ExpenseCategoryId) => {
+    if (data.categories.length <= 1) {
+      showToast('至少需保留一個支出類別');
+      return;
+    }
+    const target = data.categories.find((c) => c.id === id);
+    setData((prev) => ({
+      ...prev,
+      categories: prev.categories.filter((c) => c.id !== id),
+    }));
+    showToast(
+      target
+        ? `已刪除「${target.name}」類別（既有紀錄已保留）`
+        : '已刪除類別（既有紀錄已保留）'
+    );
   };
 
   const handleAddQuickPreset = (preset: Omit<QuickPreset, 'id'>) => {
@@ -686,7 +725,9 @@ export default function App() {
             categories={data.categories}
             quickPresets={data.quickPresets}
             onEditSheet={handleOpenEditSheet}
+            onAddCategory={handleAddCategory}
             onUpdateCategory={handleUpdateCategory}
+            onDeleteCategory={handleDeleteCategory}
             onAddCategoryBudget={handleAddCategoryBudget}
             onUpdateCategoryBudget={handleUpdateCategoryBudget}
             onDeleteCategoryBudget={handleDeleteCategoryBudget}
