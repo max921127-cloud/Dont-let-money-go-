@@ -11,12 +11,11 @@ import {
 } from '../types';
 import {
   createId,
-  DEFAULT_CATEGORIES,
   DEFAULT_QUICK_PRESETS,
-  EXPENSE_CATEGORY_IDS,
   INCOME_CATEGORIES,
   INCOME_CATEGORY_IDS,
   normalizeSheet,
+  sanitizeCategories,
   STORAGE_KEY,
 } from './storage';
 import { normalizeAssetsData } from './assetsStorage';
@@ -137,13 +136,17 @@ function resolveCategoryAndType(
     return { type: 'income', categoryId: foundIncome?.id || 'other_income' };
   }
 
-  if (EXPENSE_CATEGORY_IDS.includes(rawCode as ExpenseCategoryId)) {
-    return { type: 'expense', categoryId: rawCode as ExpenseCategoryId };
+  const byId = categories.find((c) => c.id === rawCode);
+  if (byId) {
+    return { type: 'expense', categoryId: byId.id };
   }
   const byName = categories.find(
     (c) => c.name === rawName || c.name === rawCode || rawName.includes(c.name)
   );
-  return { type: 'expense', categoryId: byName?.id || 'other' };
+  return {
+    type: 'expense',
+    categoryId: byName?.id || categories[categories.length - 1]?.id || 'other',
+  };
 }
 
 export function parseCsvIntoExpenses(
@@ -259,17 +262,7 @@ export function validateImportedJson(rawText: string): {
 
     if (sanitizedSheets.length === 0) return null;
 
-    const categories = DEFAULT_CATEGORIES.map((def) => {
-      const found = parsed.categories?.find((c) => c.id === def.id);
-      return found
-        ? {
-            id: def.id,
-            name: found.name || def.name,
-            emoji: found.emoji || def.emoji,
-            color: found.color || def.color,
-          }
-        : { ...def };
-    });
+    const categories = sanitizeCategories(parsed.categories);
 
     const quickPresets =
       Array.isArray(parsed.quickPresets) && parsed.quickPresets.length > 0
