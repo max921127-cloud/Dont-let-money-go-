@@ -49,6 +49,8 @@ export function ExpenseModal({
 
   const amountInputRef = useRef<HTMLInputElement | null>(null);
 
+  const defaultExpenseCatId = categories[0]?.id || 'other';
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -62,7 +64,7 @@ export function ExpenseModal({
     } else {
       setTxType('expense');
       setAmountStr('');
-      setCategoryId('food');
+      setCategoryId(defaultExpenseCatId);
       setNote('');
       setDate(getTodayDateStr());
     }
@@ -74,7 +76,7 @@ export function ExpenseModal({
       amountInputRef.current?.focus();
     }, 60);
     return () => clearTimeout(timer);
-  }, [isOpen, editingExpense]);
+  }, [isOpen, editingExpense, defaultExpenseCatId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -97,7 +99,7 @@ export function ExpenseModal({
     if (nextType === txType) return;
     setTxType(nextType);
     setActivePresetId(null);
-    setCategoryId(nextType === 'income' ? 'salary' : 'food');
+    setCategoryId(nextType === 'income' ? 'salary' : defaultExpenseCatId);
   };
 
   const sanitizeAmountInput = (raw: string): string => {
@@ -134,7 +136,8 @@ export function ExpenseModal({
     categoryId: CategoryId;
     defaultNote: string;
   }) => {
-    setCategoryId(preset.categoryId);
+    const existsInActive = activeCategories.some((c) => c.id === preset.categoryId);
+    setCategoryId(existsInActive ? preset.categoryId : activeCategories[0]?.id || preset.categoryId);
     setNote(preset.defaultNote);
     setActivePresetId(preset.id);
   };
@@ -304,7 +307,17 @@ export function ExpenseModal({
         {/* Emoji Category Selector Grid */}
         <div
           className={`grid gap-1.5 mb-3 ${
-            isIncome ? 'grid-cols-3' : 'grid-cols-6'
+            isIncome
+              ? 'grid-cols-3'
+              : activeCategories.length <= 3
+                ? 'grid-cols-3'
+                : activeCategories.length === 4
+                  ? 'grid-cols-4'
+                  : activeCategories.length === 5
+                    ? 'grid-cols-5'
+                    : activeCategories.length === 6
+                      ? 'grid-cols-6'
+                      : 'grid-cols-4 sm:grid-cols-5'
           }`}
         >
           {activeCategories.map((cat) => {
