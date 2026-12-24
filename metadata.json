@@ -1,0 +1,6 @@
+{
+  "name": "日額記帳 — 每日動態額度追蹤",
+  "description": "手機優先的單機版極簡個人記帳 App，支援每月獨立帳目、滾動平均每日可花額度計算、類別統計圖表與 CSV/JSON 離線備份。",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
